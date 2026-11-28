@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>공간좌표 마스터 - 기하 개념 탐구 시뮬레이터</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js & OrbitControls CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts (Pretendard / Noto Sans KR) -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* 태블릿 및 전자칠판용 큼직한 커스텀 슬라이더 스타일 */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 12px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 999px;
+            border: 1px solid #cbd5e1;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            height: 28px;
+            width: 28px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -9px;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+            border: 3px solid #ffffff;
+            transition: transform 0.1s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:active {
+            transform: scale(1.15);
+        }
+
+        /* 축별 슬라이더 색상 강조 */
+        input[type=range].slider-x::-webkit-slider-thumb { background: #ef4444; box-shadow: 0 2px 6px rgba(239, 68, 68, 0.4); }
+        input[type=range].slider-y::-webkit-slider-thumb { background: #10b981; box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4); }
+        input[type=range].slider-z::-webkit-slider-thumb { background: #3b82f6; box-shadow: 0 2px 6px rgba(59, 130, 246, 0.4); }
+
+        /* 3D 캔버스 컨테이너 */
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 460px;
+            background: radial-gradient(circle at center, #ffffff 0%, #f1f5f9 100%);
+            border-radius: 1rem;
+            overflow: hidden;
+            touch-action: none; /* 터치 회전 시 브라우저 스크롤 방지 */
+        }
+
+        /* 3D 공간 위 HTML 오버레이 라벨 (고대비, 뒷자리 가독성 최적화) */
+        .coord-label {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -130%);
+            padding: 4px 10px;
+            border-radius: 8px;
+            font-weight: 800;
+            font-size: 16px;
+            white-space: nowrap;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+            transition: opacity 0.15s ease;
+            z-index: 10;
+        }
+        .label-p {
+            background-color: #1e293b;
+            color: #ffffff;
+            border: 2px solid #f8fafc;
+        }
+        .label-p-prime {
+            background-color: #d97706;
+            color: #ffffff;
+            border: 2px solid #fef3c7;
+        }
+        .axis-label {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            font-weight: 900;
+            font-size: 18px;
+            text-shadow: 0 0 4px #ffffff, 0 0 8px #ffffff;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col p-3 md:p-5 gap-4">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-xl shadow-sm">
+                3D
+            </div>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-slate-800 tracking-tight">공간좌표 마스터</h1>
+                <p class="text-sm text-slate-500 font-medium">고2 기하 · 수선의 발과 대칭이동 개념 탐구</p>
+            </div>
+        </div>
+        
+        <!-- 현재 좌표 요약 배너 (교실 뒷자리에서도 크게 보이도록 구성) -->
+        <div class="flex flex-wrap items-center gap-3 md:gap-6 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
+            <div class="flex items-center gap-2">
+                <span class="w-3.5 h-3.5 rounded-full bg-slate-800 inline-block"></span>
+                <span class="text-base md:text-lg font-bold text-slate-600">원래 점 P:</span>
+                <span id="header-p-coord" class="text-lg md:text-xl font-black text-slate-900">(2.0, 3.0, 4.0)</span>
+            </div>
+            <div class="text-slate-300 font-bold text-xl hidden sm:block">➔</div>
+            <div class="flex items-center gap-2">
+                <span class="w-3.5 h-3.5 rounded-full bg-amber-600 inline-block"></span>
+                <span id="header-mode-title" class="text-base md:text-lg font-bold text-amber-700">xy평면 수선의 발 P':</span>
+                <span id="header-p-prime-coord" class="text-lg md:text-xl font-black text-amber-600">(2.0, 3.0, 0.0)</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 작업 영역: 좌측 조작 패널 + 우측 3D 결과 캔버스 -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        
+        <!-- 좌측 조작 영역 (1024px 이상에서 4컬럼 차지) -->
+        <section class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between gap-5">
+            <div class="space-y-5">
+                <!-- 1. 기준점 P 좌표 조절 -->
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                            <span class="bg-slate-800 text-white w-6 h-6 rounded-full text-sm flex items-center justify-center">1</span>
+                            기준점 P(x, y, z) 조절
+                        </h2>
+                        <button id="btn-reset" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 font-bold rounded-lg text-sm transition">
+                            초기화
+                        </button>
+                    </div>
+
+                    <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                        <!-- X 슬라이더 -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="slider-x" class="font-extrabold text-red-600 text-base">x 좌표 (앞/뒤)</label>
+                                <span id="val-x" class="font-black text-lg text-red-600 bg-red-50 px-2.5 py-0.5 rounded-md border border-red-200">2.0</span>
+                            </div>
+                            <input type="range" id="slider-x" class="slider-x" min="-5" max="5" step="0.5" value="2">
+                        </div>
+
+                        <!-- Y 슬라이더 -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="slider-y" class="font-extrabold text-emerald-600 text-base">y 좌표 (좌/우)</label>
+                                <span id="val-y" class="font-black text-lg text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">3.0</span>
+                            </div>
+                            <input type="range" id="slider-y" class="slider-y" min="-5" max="5" step="0.5" value="3">
+                        </div>
+
+                        <!-- Z 슬라이더 -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="slider-z" class="font-extrabold text-blue-600 text-base">z 좌표 (위/아래)</label>
+                                <span id="val-z" class="font-black text-lg text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200">4.0</span>
+                            </div>
+                            <input type="range" id="slider-z" class="slider-z" min="-5" max="5" step="0.5" value="4">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 변환 모드 선택 -->
+                <div>
+                    <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2 mb-2.5">
+                        <span class="bg-slate-800 text-white w-6 h-6 rounded-full text-sm flex items-center justify-center">2</span>
+                        탐구할 변환 선택
+                    </h2>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button id="mode-foot" class="py-3 px-4 rounded-xl font-extrabold text-base border-2 transition shadow-sm bg-blue-600 text-white border-blue-600">
+                            수선의 발 내리기
+                        </button>
+                        <button id="mode-sym" class="py-3 px-4 rounded-xl font-extrabold text-base border-2 transition bg-white text-slate-700 border-slate-300 hover:bg-slate-50">
+                            대칭이동 하기
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. 기준 축 · 평면 · 원점 선택 -->
+                <div>
+                    <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2 mb-2.5">
+                        <span class="bg-slate-800 text-white w-6 h-6 rounded-full text-sm flex items-center justify-center">3</span>
+                        기준 축 · 평면 · 원점
+                    </h2>
+                    <div class="grid grid-cols-3 gap-2" id="target-buttons">
+                        <button data-target="xy" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-amber-500 bg-amber-500 text-white shadow-sm transition">xy평면</button>
+                        <button data-target="yz" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">yz평면</button>
+                        <button data-target="zx" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">zx평면</button>
+                        <button data-target="x" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">x축</button>
+                        <button data-target="y" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">y축</button>
+                        <button data-target="z" class="target-btn py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">z축</button>
+                        <button data-target="origin" class="target-btn col-span-3 py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">원점 O (0, 0, 0)</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. 시각 보조 도구 (직육면체 틀) -->
+            <div class="pt-3 border-t border-slate-200 flex items-center justify-between">
+                <span class="font-extrabold text-slate-700 text-base">직육면체 보조선 틀 표시</span>
+                <button id="toggle-box" class="w-16 h-9 rounded-full bg-blue-600 p-1 transition-colors duration-200 flex items-center justify-end shadow-inner" aria-pressed="true">
+                    <span class="w-7 h-7 rounded-full bg-white shadow-md transform transition-transform"></span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 우측 3D 결과 영역 (1024px 이상에서 8컬럼 차지) -->
+        <section class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-3 flex flex-col">
+            <div id="canvas-container" class="flex-1">
+                <!-- 우측 상단 카메라 시점 프리셋 버튼 -->
+                <div class="absolute top-3 right-3 z-20 flex flex-wrap gap-2 bg-white/90 backdrop-blur-sm p-2 rounded-xl shadow-md border border-slate-200">
+                    <button data-view="iso" class="view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-800 text-white shadow-sm transition">입체 시점</button>
+                    <button data-view="top" class="view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-100 text-slate-700 hover:bg-slate-200 transition">윗면 (xy평면)</button>
+                    <button data-view="front" class="view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-100 text-slate-700 hover:bg-slate-200 transition">정면 (yz평면)</button>
+                    <button data-view="side" class="view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-100 text-slate-700 hover:bg-slate-200 transition">측면 (zx평면)</button>
+                </div>
+
+                <!-- 좌측 상단 조작 안내 뱃지 -->
+                <div class="absolute top-3 left-3 z-20 bg-white/85 backdrop-blur-sm px-3 py-1.5 rounded-lg border border-slate-200 text-xs md:text-sm font-bold text-slate-600 pointer-events-none">
+                    드래그: 3D 회전 · 휠/두 손가락: 확대·축소
+                </div>
+
+                <!-- 3D 점 및 축 HTML 라벨 (JS로 위치 동기화) -->
+                <div id="label-p" class="coord-label label-p">P(2, 3, 4)</div>
+                <div id="label-p-prime" class="coord-label label-p-prime">P'(2, 3, 0)</div>
+                <div id="label-axis-x" class="axis-label text-red-600">+x</div>
+                <div id="label-axis-y" class="axis-label text-emerald-600">+y</div>
+                <div id="label-axis-z" class="axis-label text-blue-600">+z</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 하단 원리 및 탐구 과제 영역 -->
+    <footer class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- 원리 영역: 사용한 공식·규칙 & 단순화한 부분 -->
+            <div class="lg:col-span-6 space-y-3">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-1 bg-indigo-100 text-indigo-800 font-black rounded-lg text-sm">원리 및 규칙</span>
+                    <h3 class="text-lg font-extrabold text-slate-800">좌표 변환 공식과 시뮬레이터 기준</h3>
+                </div>
+
+                <!-- 동적 공식 표시 카드 -->
+                <div class="bg-indigo-50/70 border-2 border-indigo-200 rounded-xl p-4">
+                    <p id="principle-title" class="text-base font-extrabold text-indigo-900 mb-1">
+                        [xy평면에 내린 수선의 발]
+                    </p>
+                    <div id="principle-formula" class="text-xl md:text-2xl font-black text-slate-900 tracking-wide my-1">
+                        P(a, b, c) ➔ P'(a, b, <span class="text-amber-600 underline decoration-2">0</span>)
+                    </div>
+                    <p id="principle-desc" class="text-sm md:text-base text-slate-700 font-medium mt-1">
+                        xy평면 위의 모든 점은 높이(z좌표)가 0이므로, x좌표와 y좌표는 그대로 유지되고 z좌표만 0이 됩니다.
+                    </p>
+                </div>
+
+                <!-- 단순화한 부분 명시 (PRD 10번 항목 반영) -->
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm text-slate-600 space-y-1">
+                    <p class="font-bold text-slate-700">※ 수업 탐구를 위해 단순화한 부분:</p>
+                    <ul class="list-disc list-inside space-y-0.5">
+                        <li>실제 공간은 무한하지만, 시각적 명료함을 위해 좌표축 표시 범위를 <strong>-10 ~ 10</strong>으로 제한했습니다.</li>
+                        <li>학생 스스로 좌표 변화와 거리를 추론하도록 <strong>두 점 P와 P' 사이의 거리 자동 계산은 제외</strong>했습니다.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 탐구 과제 영역 (PRD 4번 항목 반영) -->
+            <div class="lg:col-span-6 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 bg-amber-100 text-amber-800 font-black rounded-lg text-sm">개념 탐구 과제</span>
+                        <h3 class="text-lg font-extrabold text-slate-800">시뮬레이터를 조작하며 답해 보세요!</h3>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition flex items-start justify-between gap-3">
+                        <div>
+                            <span class="font-black text-blue-600 mr-1.5">과제 1.</span>
+                            <span class="text-base font-bold text-slate-800">점 P(-3, 2, 4)에서 xy평면과 z축에 각각 내린 수선의 발의 좌표를 구하고, 0이 되는 좌표 성분의 규칙을 찾아보자.</span>
+                        </div>
+                        <button onclick="applyPreset(-3, 2, 4, 'foot', 'xy')" class="shrink-0 px-3 py-1.5 bg-blue-100 hover:bg-blue-200 text-blue-800 font-extrabold rounded-lg text-xs">
+                            점 세팅
+                        </button>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition">
+                        <span class="font-black text-blue-600 mr-1.5">과제 2.</span>
+                        <span class="text-base font-bold text-slate-800">점 P의 좌표를 자유롭게 바꾸면서 <strong>yz평면 대칭</strong>과 <strong>x축 대칭</strong>을 번갈아 눌러보고, 변하는 좌표와 변하지 않는 좌표를 정리해 보자.</span>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition">
+                        <span class="font-black text-blue-600 mr-1.5">과제 3.</span>
+                        <span class="text-base font-bold text-slate-800">대칭이동된 점 P'과 원래 점 P 사이의 거리가 <strong>z좌표 절댓값의 2배</strong>가 되려면 어떤 평면이나 축에 대해 대칭이동해야 하는지 검증해 보자.</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * 고등학교 2학년 기하 '공간좌표' 탐구 시뮬레이터 로직
+         * 좌표계 매핑 주의사항:
+         * 수학 교과서의 오른손 좌표계(x: 앞쪽, y: 오른쪽, z: 위쪽)를 
+         * Three.js의 Y-up 좌표계(X: 오른쪽, Y: 위쪽, Z: 앞쪽)와 일치시키기 위해 다음과 같이 변환합니다.
+         * Three.js X = 수학 y
+         * Three.js Y = 수학 z
+         * Three.js Z = 수학 x
+         */
+
+        // 상태 관리 객체
+        const state = {
+            x: 2.0,
+            y: 3.0,
+            z: 4.0,
+            mode: 'foot',      // 'foot' (수선의 발) | 'sym' (대칭이동)
+            target: 'xy',      // 'xy' | 'yz' | 'zx' | 'x' | 'y' | 'z' | 'origin'
+            showBox: true
+        };
+
+        // 수학 좌표 (mx, my, mz) -> Three.js 벡터 변환 함수
+        function mathToThree(mx, my, mz) {
+            return new THREE.Vector3(my, mz, mx);
+        }
+
+        // Three.js 초기화
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        // 초기 입체 시점 (제1팔분공간이 정면 우측 상단으로 잘 보이는 각도)
+        camera.position.set(14, 11, 15);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // OrbitControls 설정 (부드러운 회전 및 줌)
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.minDistance = 5;
+        controls.maxDistance = 45;
+        controls.target.set(0, 0, 0);
+
+        // 조명 설정
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        dirLight.position.set(10, 20, 15);
+        scene.add(dirLight);
+
+        // ==========================================
+        // 1. 좌표축(-10 ~ 10) 및 기준 평면 생성
+        // ==========================================
+        const AXIS_LIMIT = 10;
+
+        function createAxisLine(start, end, color) {
+            const material = new THREE.LineBasicMaterial({ color: color, linewidth: 2 });
+            const geometry = new THREE.BufferGeometry().setFromPoints([start, end]);
+            return new THREE.Line(geometry, material);
+        }
+
+        // x축 (빨강), y축 (초록), z축 (파랑)
+        scene.add(createAxisLine(mathToThree(-AXIS_LIMIT, 0, 0), mathToThree(AXIS_LIMIT, 0, 0), 0xef4444));
+        scene.add(createAxisLine(mathToThree(0, -AXIS_LIMIT, 0), mathToThree(0, AXIS_LIMIT, 0), 0x10b981));
+        scene.add(createAxisLine(mathToThree(0, 0, -AXIS_LIMIT), mathToThree(0, 0, AXIS_LIMIT), 0x3b82f6));
+
+        // 축 양의 방향 화살표 콘 추가
+        function createArrowHead(pos, rotEuler, color) {
+            const geom = new THREE.ConeGeometry(0.22, 0.6, 16);
+            const mat = new THREE.MeshBasicMaterial({ color: color });
+            const cone = new THREE.Mesh(geom, mat);
+            cone.position.copy(pos);
+            cone.rotation.copy(rotEuler);
+            return cone;
+        }
+        scene.add(createArrowHead(mathToThree(AXIS_LIMIT, 0, 0), new THREE.Euler(Math.PI / 2, 0, 0), 0xef4444));
+        scene.add(createArrowHead(mathToThree(0, AXIS_LIMIT, 0), new THREE.Euler(0, 0, -Math.PI / 2), 0x10b981));
+        scene.add(createArrowHead(mathToThree(0, 0, AXIS_LIMIT), new THREE.Euler(0, 0, 0), 0x3b82f6));
+
+        // 1단위 눈금 표시 (작은 틱)
+        const tickMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 });
+        for (let i = -AXIS_LIMIT + 1; i <= AXIS_LIMIT - 1; i++) {
+            if (i === 0) continue;
+            // x축 눈금
+            scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([mathToThree(i, -0.15, 0), mathToThree(i, 0.15, 0)]), tickMat));
+            // y축 눈금
+            scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([mathToThree(-0.15, i, 0), mathToThree(0.15, i, 0)]), tickMat));
+            // z축 눈금
+            scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([mathToThree(0, -0.15, i), mathToThree(0, 0.15, i)]), tickMat));
+        }
+
+        // 기본 바닥 격자 (xy평면, -10 ~ 10)
+        const gridHelper = new THREE.GridHelper(20, 20, 0xcbd5e1, 0xe2e8f0);
+        scene.add(gridHelper);
+
+        // 선택된 기준 평면 하이라이트 메쉬
+        const highlightPlaneGeom = new THREE.PlaneGeometry(20, 20);
+        const highlightPlaneMat = new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            transparent: true,
+            opacity: 0.14,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const highlightPlane = new THREE.Mesh(highlightPlaneGeom, highlightPlaneMat);
+        scene.add(highlightPlane);
+
+        // 선택된 기준 축 하이라이트 선
+        const highlightAxisGeom = new THREE.CylinderGeometry(0.1, 0.1, 20, 12);
+        const highlightAxisMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.6 });
+        const highlightAxis = new THREE.Mesh(highlightAxisGeom, highlightAxisMat);
+        scene.add(highlightAxis);
+
+        // ==========================================
+        // 2. 점 P, 변환된 점 P', 보조선, 직육면체 틀
+        // ==========================================
+        const sphereGeom = new THREE.SphereGeometry(0.32, 32, 32);
+        const meshP = new THREE.Mesh(sphereGeom, new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3 }));
+        const meshPPrime = new THREE.Mesh(sphereGeom, new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3 }));
+        scene.add(meshP);
+        scene.add(meshPPrime);
+
+        // P와 P'를 잇는 주 보조선 (점선)
+        const mainDashMat = new THREE.LineDashedMaterial({
+            color: 0xd97706,
+            dashSize: 0.35,
+            gapSize: 0.2,
+            linewidth: 2
+        });
+        const mainDashLine = new THREE.Line(new THREE.BufferGeometry(), mainDashMat);
+        scene.add(mainDashLine);
+
+        // 직육면체 틀 그룹 (점 P의 좌표를 직관적으로 보여주는 모서리 점선)
+        const boxGroup = new THREE.Group();
+        const boxLineMat = new THREE.LineDashedMaterial({
+            color: 0x64748b,
+            dashSize: 0.25,
+            gapSize: 0.2,
+            transparent: true,
+            opacity: 0.7
+        });
+        const boxEdgesLine = new THREE.LineSegments(new THREE.BufferGeometry(), boxLineMat);
+        boxGroup.add(boxEdgesLine);
+        scene.add(boxGroup);
+
+        // ==========================================
+        // 3. 수학적 변환 계산 및 UI 업데이트
+        // ==========================================
+        function getTransformedPoint(x, y, z, mode, target) {
+            if (mode === 'foot') {
+                switch (target) {
+                    case 'xy': return { x: x, y: y, z: 0 };
+                    case 'yz': return { x: 0, y: y, z: z };
+                    case 'zx': return { x: x, y: 0, z: z };
+                    case 'x':  return { x: x, y: 0, z: 0 };
+                    case 'y':  return { x: 0, y: y, z: 0 };
+                    case 'z':  return { x: 0, y: 0, z: z };
+                    case 'origin': return { x: 0, y: 0, z: 0 };
+                }
+            } else { // 'sym' (대칭이동)
+                switch (target) {
+                    case 'xy': return { x: x, y: y, z: -z };
+                    case 'yz': return { x: -x, y: y, z: z };
+                    case 'zx': return { x: x, y: -y, z: z };
+                    case 'x':  return { x: x, y: -y, z: -z };
+                    case 'y':  return { x: -x, y: y, z: -z };
+                    case 'z':  return { x: -x, y: -y, z: z };
+                    case 'origin': return { x: -x, y: -y, z: -z };
+                }
+            }
+            return { x, y, z };
+        }
+
+        function formatNum(n) {
+            // -0.0 방지 및 소수점 1자리 통일
+            const clean = Math.abs(n) < 1e-6 ? 0 : n;
+            return clean.toFixed(1);
+        }
+
+        function updatePrinciplePanel() {
+            const { mode, target } = state;
+            const titleEl = document.getElementById('principle-title');
+            const formulaEl = document.getElementById('principle-formula');
+            const descEl = document.getElementById('principle-desc');
+
+            const targetNames = {
+                xy: 'xy평면', yz: 'yz평면', zx: 'zx평면',
+                x: 'x축', y: 'y축', z: 'z축', origin: '원점'
+            };
+
+            const name = targetNames[target];
+            if (mode === 'foot') {
+                titleEl.textContent = `[${name}에 내린 수선의 발]`;
+                const rules = {
+                    xy: { f: `P(a, b, c) ➔ P'(a, b, <span class="text-amber-600 underline decoration-2">0</span>)`, d: 'xy평면 위의 점은 z좌표가 0이므로, x·y좌표는 그대로 두고 z좌표만 0으로 바꿉니다.' },
+                    yz: { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">0</span>, b, c)`, d: 'yz평면 위의 점은 x좌표가 0이므로, y·z좌표는 그대로 두고 x좌표만 0으로 바꿉니다.' },
+                    zx: { f: `P(a, b, c) ➔ P'(a, <span class="text-amber-600 underline decoration-2">0</span>, c)`, d: 'zx평면 위의 점은 y좌표가 0이므로, x·z좌표는 그대로 두고 y좌표만 0으로 바꿉니다.' },
+                    x:  { f: `P(a, b, c) ➔ P'(a, <span class="text-amber-600 underline decoration-2">0, 0</span>)`, d: 'x축 위의 점은 y좌표와 z좌표가 모두 0이므로, x좌표만 남기고 나머지는 0이 됩니다.' },
+                    y:  { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">0</span>, b, <span class="text-amber-600 underline decoration-2">0</span>)`, d: 'y축 위의 점은 x좌표와 z좌표가 모두 0이므로, y좌표만 남기고 나머지는 0이 됩니다.' },
+                    z:  { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">0, 0</span>, c)`, d: 'z축 위의 점은 x좌표와 y좌표가 모두 0이므로, z좌표만 남기고 나머지는 0이 됩니다.' },
+                    origin: { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">0, 0, 0</span>)`, d: '원점에 내린 수선의 발은 원점 자체인 (0, 0, 0)입니다.' }
+                };
+                formulaEl.innerHTML = rules[target].f;
+                descEl.textContent = rules[target].d;
+            } else {
+                titleEl.textContent = `[${name}에 대한 대칭이동]`;
+                const rules = {
+                    xy: { f: `P(a, b, c) ➔ P'(a, b, <span class="text-amber-600 underline decoration-2">-c</span>)`, d: 'xy평면을 기준으로 반대편으로 이동하므로 z좌표의 부호만 반대로 바뀝니다.' },
+                    yz: { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">-a</span>, b, c)`, d: 'yz평면을 기준으로 반대편으로 이동하므로 x좌표의 부호만 반대로 바뀝니다.' },
+                    zx: { f: `P(a, b, c) ➔ P'(a, <span class="text-amber-600 underline decoration-2">-b</span>, c)`, d: 'zx평면을 기준으로 반대편으로 이동하므로 y좌표의 부호만 반대로 바뀝니다.' },
+                    x:  { f: `P(a, b, c) ➔ P'(a, <span class="text-amber-600 underline decoration-2">-b, -c</span>)`, d: 'x축을 기준으로 180° 회전한 위치이므로 x좌표는 유지되고 y, z좌표의 부호가 모두 바뀝니다.' },
+                    y:  { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">-a</span>, b, <span class="text-amber-600 underline decoration-2">-c</span>)`, d: 'y축을 기준으로 180° 회전한 위치이므로 y좌표는 유지되고 x, z좌표의 부호가 모두 바뀝니다.' },
+                    z:  { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">-a, -b</span>, c)`, d: 'z축을 기준으로 180° 회전한 위치이므로 z좌표는 유지되고 x, y좌표의 부호가 모두 바뀝니다.' },
+                    origin: { f: `P(a, b, c) ➔ P'(<span class="text-amber-600 underline decoration-2">-a, -b, -c</span>)`, d: '원점에 대하여 대칭이동하면 x, y, z 세 좌표의 부호가 모두 반대로 바뀝니다.' }
+                };
+                formulaEl.innerHTML = rules[target].f;
+                descEl.textContent = rules[target].d;
+            }
+        }
+
+        function updateSimulation() {
+            const { x, y, z, mode, target, showBox } = state;
+            const pPrime = getTransformedPoint(x, y, z, mode, target);
+
+            // 1. 3D 점 위치 업데이트
+            const posP = mathToThree(x, y, z);
+            const posPPrime = mathToThree(pPrime.x, pPrime.y, pPrime.z);
+            meshP.position.copy(posP);
+            meshPPrime.position.copy(posPPrime);
+
+            // 2. P와 P' 연결 점선 업데이트
+            mainDashLine.geometry.dispose();
+            mainDashLine.geometry = new THREE.BufferGeometry().setFromPoints([posP, posPPrime]);
+            mainDashLine.computeLineDistances();
+
+            // 3. 기준 평면 / 축 하이라이트 업데이트
+            highlightPlane.visible = false;
+            highlightAxis.visible = false;
+
+            if (target === 'xy') {
+                highlightPlane.visible = true;
+                highlightPlane.rotation.set(-Math.PI / 2, 0, 0);
+            } else if (target === 'yz') {
+                highlightPlane.visible = true;
+                highlightPlane.rotation.set(0, 0, 0);
+            } else if (target === 'zx') {
+                highlightPlane.visible = true;
+                highlightPlane.rotation.set(0, Math.PI / 2, 0);
+            } else if (target === 'x') {
+                highlightAxis.visible = true;
+                highlightAxis.rotation.set(Math.PI / 2, 0, 0);
+            } else if (target === 'y') {
+                highlightAxis.visible = true;
+                highlightAxis.rotation.set(0, 0, Math.PI / 2);
+            } else if (target === 'z') {
+                highlightAxis.visible = true;
+                highlightAxis.rotation.set(0, 0, 0);
+            }
+
+            // 4. 직육면체 보조선 틀 업데이트 (원점(0,0,0)과 P(x,y,z)를 대각선으로 하는 직육면체)
+            boxGroup.visible = showBox;
+            if (showBox) {
+                const v000 = mathToThree(0, 0, 0);
+                const v100 = mathToThree(x, 0, 0);
+                const v010 = mathToThree(0, y, 0);
+                const v001 = mathToThree(0, 0, z);
+                const v110 = mathToThree(x, y, 0);
+                const v101 = mathToThree(x, 0, z);
+                const v011 = mathToThree(0, y, z);
+                const v111 = mathToThree(x, y, z);
+
+                const pts = [
+                    v100, v110,  v010, v110,  // 바닥면
+                    v100, v101,  v010, v011,  v110, v111, // 수직 기둥
+                    v001, v101,  v001, v011,  v101, v111,  v011, v111 // 윗면
+                ];
+                boxEdgesLine.geometry.dispose();
+                boxEdgesLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+                boxEdgesLine.computeLineDistances();
+            }
+
+            // 5. 텍스트 UI 및 공식 업데이트
+            const pText = `(${formatNum(x)}, ${formatNum(y)}, ${formatNum(z)})`;
+            const ppText = `(${formatNum(pPrime.x)}, ${formatNum(pPrime.y)}, ${formatNum(pPrime.z)})`;
+
+            document.getElementById('val-x').textContent = formatNum(x);
+            document.getElementById('val-y').textContent = formatNum(y);
+            document.getElementById('val-z').textContent = formatNum(z);
+
+            document.getElementById('header-p-coord').textContent = pText;
+            document.getElementById('header-p-prime-coord').textContent = ppText;
+
+            const targetLabels = { xy: 'xy평면', yz: 'yz평면', zx: 'zx평면', x: 'x축', y: 'y축', z: 'z축', origin: '원점' };
+            const modeLabel = mode === 'foot' ? '수선의 발' : '대칭점';
+            document.getElementById('header-mode-title').textContent = `${targetLabels[target]} ${modeLabel} P':`;
+
+            document.getElementById('label-p').textContent = `P${pText}`;
+            document.getElementById('label-p-prime').textContent = `P'${ppText}`;
+
+            updatePrinciplePanel();
+        }
+
+        // ==========================================
+        // 4. 3D 좌표를 2D 화면 라벨 위치로 투영
+        // ==========================================
+        const labelP = document.getElementById('label-p');
+        const labelPPrime = document.getElementById('label-p-prime');
+        const labelAxisX = document.getElementById('label-axis-x');
+        const labelAxisY = document.getElementById('label-axis-y');
+        const labelAxisZ = document.getElementById('label-axis-z');
+
+        function updateScreenLabels() {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            function projectToScreen(vec3, el) {
+                const projected = vec3.clone().project(camera);
+                // 카메라 뒤쪽에 있으면 숨김
+                if (projected.z > 1) {
+                    el.style.opacity = '0';
+                    return;
+                }
+                el.style.opacity = '1';
+                const sx = (projected.x * 0.5 + 0.5) * width;
+                const sy = (-(projected.y * 0.5) + 0.5) * height;
+                el.style.left = `${sx}px`;
+                el.style.top = `${sy}px`;
+            }
+
+            projectToScreen(meshP.position, labelP);
+            projectToScreen(meshPPrime.position, labelPPrime);
+            projectToScreen(mathToThree(AXIS_LIMIT + 0.7, 0, 0), labelAxisX);
+            projectToScreen(mathToThree(0, AXIS_LIMIT + 0.7, 0), labelAxisY);
+            projectToScreen(mathToThree(0, 0, AXIS_LIMIT + 0.7), labelAxisZ);
+        }
+
+        // ==========================================
+        // 5. 이벤트 리스너 연결
+        // ==========================================
+        // 슬라이더 이벤트
+        ['x', 'y', 'z'].forEach(axis => {
+            const slider = document.getElementById(`slider-${axis}`);
+            slider.addEventListener('input', (e) => {
+                state[axis] = parseFloat(e.target.value);
+                updateSimulation();
+            });
+        });
+
+        // 모드 버튼 이벤트
+        const btnFoot = document.getElementById('mode-foot');
+        const btnSym = document.getElementById('mode-sym');
+
+        function setModeUI(mode) {
+            state.mode = mode;
+            if (mode === 'foot') {
+                btnFoot.className = 'py-3 px-4 rounded-xl font-extrabold text-base border-2 transition shadow-sm bg-blue-600 text-white border-blue-600';
+                btnSym.className = 'py-3 px-4 rounded-xl font-extrabold text-base border-2 transition bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+            } else {
+                btnSym.className = 'py-3 px-4 rounded-xl font-extrabold text-base border-2 transition shadow-sm bg-blue-600 text-white border-blue-600';
+                btnFoot.className = 'py-3 px-4 rounded-xl font-extrabold text-base border-2 transition bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+            }
+            updateSimulation();
+        }
+
+        btnFoot.addEventListener('click', () => setModeUI('foot'));
+        btnSym.addEventListener('click', () => setModeUI('sym'));
+
+        // 기준 축/평면/원점 버튼 이벤트
+        const targetBtns = document.querySelectorAll('.target-btn');
+        function setTargetUI(target) {
+            state.target = target;
+            targetBtns.forEach(btn => {
+                const isColSpan = btn.dataset.target === 'origin' ? 'col-span-3 ' : '';
+                if (btn.dataset.target === target) {
+                    btn.className = `target-btn ${isColSpan}py-2.5 px-2 rounded-xl font-bold text-base border-2 border-amber-500 bg-amber-500 text-white shadow-sm transition`;
+                } else {
+                    btn.className = `target-btn ${isColSpan}py-2.5 px-2 rounded-xl font-bold text-base border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition`;
+                }
+            });
+            updateSimulation();
+        }
+
+        targetBtns.forEach(btn => {
+            btn.addEventListener('click', () => setTargetUI(btn.dataset.target));
+        });
+
+        // 직육면체 틀 토글
+        const toggleBoxBtn = document.getElementById('toggle-box');
+        toggleBoxBtn.addEventListener('click', () => {
+            state.showBox = !state.showBox;
+            toggleBoxBtn.setAttribute('aria-pressed', state.showBox);
+            if (state.showBox) {
+                toggleBoxBtn.className = 'w-16 h-9 rounded-full bg-blue-600 p-1 transition-colors duration-200 flex items-center justify-end shadow-inner';
+            } else {
+                toggleBoxBtn.className = 'w-16 h-9 rounded-full bg-slate-300 p-1 transition-colors duration-200 flex items-center justify-start shadow-inner';
+            }
+            updateSimulation();
+        });
+
+        // 초기화 버튼
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            applyPreset(2.0, 3.0, 4.0, 'foot', 'xy');
+            setCameraView('iso');
+        });
+
+        // 탐구 과제용 프리셋 세팅 함수
+        window.applyPreset = function(x, y, z, mode, target) {
+            state.x = x;
+            state.y = y;
+            state.z = z;
+            document.getElementById('slider-x').value = x;
+            document.getElementById('slider-y').value = y;
+            document.getElementById('slider-z').value = z;
+            setModeUI(mode);
+            setTargetUI(target);
+        };
+
+        // 시점(카메라) 프리셋 전환
+        const viewBtns = document.querySelectorAll('.view-btn');
+        function setCameraView(view) {
+            viewBtns.forEach(b => {
+                if (b.dataset.view === view) {
+                    b.className = 'view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-800 text-white shadow-sm transition';
+                } else {
+                    b.className = 'view-btn px-3.5 py-2 rounded-lg font-extrabold text-sm bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+                }
+            });
+
+            controls.target.set(0, 0, 0);
+            if (view === 'iso') {
+                camera.position.set(14, 11, 15);
+            } else if (view === 'top') {
+                // 윗면 (z축 위에서 xy평면을 내려다봄)
+                camera.position.set(0, 22, 0.01);
+            } else if (view === 'front') {
+                // 정면 (x축 앞쪽에서 yz평면을 바라봄)
+                camera.position.set(0, 0, 22);
+            } else if (view === 'side') {
+                // 측면 (y축 오른쪽에서 zx평면을 바라봄)
+                camera.position.set(22, 0, 0);
+            }
+            controls.update();
+        }
+
+        viewBtns.forEach(btn => {
+            btn.addEventListener('click', () => setCameraView(btn.dataset.view));
+        });
+
+        // 반응형 리사이즈 처리
+        window.addEventListener('resize', () => {
+            if (!container) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // 애니메이션 루프
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            updateScreenLabels();
+            renderer.render(scene, camera);
+        }
+
+        // 초기 실행
+        window.onload = function() {
+            updateSimulation();
+            animate();
+        };
+    </script>
+</body>
+</html>
